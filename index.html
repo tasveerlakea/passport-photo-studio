@@ -152,8 +152,11 @@
       <button id="printBtn" class="px-4 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white rounded-lg flex items-center gap-2 shadow-lg shadow-blue-900/30 transition">
         <i data-lucide="printer" class="w-4 h-4"></i> Print Sheet (Ctrl+P)
       </button>
+      <button id="downloadSingleBtn" class="px-3.5 py-1.5 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 rounded-lg flex items-center gap-2 transition">
+        <i data-lucide="image" class="w-4 h-4 text-emerald-400"></i> Save Photo
+      </button>
       <button id="downloadBtn" class="px-4 py-1.5 text-xs font-semibold bg-slate-100 hover:bg-white text-slate-900 rounded-lg flex items-center gap-2 shadow-md transition">
-        <i data-lucide="download" class="w-4 h-4"></i> Export Sheet
+        <i data-lucide="download" class="w-4 h-4"></i> Save Sheet
       </button>
     </div>
   </header>
@@ -268,8 +271,8 @@
         <div class="space-y-1">
           <label class="text-[11px] text-slate-400">Paper Type & Count</label>
           <select id="paperPreset" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-slate-200 text-xs focus:ring-1 focus:ring-emerald-500">
+            <option value="a4_6_top_strip" selected>A4 Page — 6 Photos Continuous Top Row</option>
             <option value="4x6_6">4 × 6 inch (6 Passport Photos) - Glossy Sheet</option>
-            <option value="a4_6">A4 Page (Top 6 Photos - Header)</option>
             <option value="a4_24">A4 Page (Batch 24 Photos - Full Sheet)</option>
             <option value="5x7_8">5 × 7 inch (8 Photos Studio Sheet)</option>
           </select>
@@ -623,19 +626,23 @@
       if (!rawImage) return;
 
       const preset = paperPresetSelect.value;
-      let sheetW, sheetH, cols, rows, photoCount;
+      let sheetW, sheetH, cols, rows, photoCount, pW = PASSPORT_WIDTH, pH = PASSPORT_HEIGHT;
 
-      if (preset === '4x6_6') {
-        // 4x6 inch @ 300 DPI = 1200 x 1800 px (Landscape: 1800 x 1200)
-        sheetW = 1800;
-        sheetH = 1200;
-        cols = 3;
-        rows = 2;
-        photoCount = 6;
-      } else if (preset === 'a4_6') {
-        // A4 @ 300 DPI = 2480 x 3508 px, 6 Photos top header
+      if (preset === 'a4_6_top_strip') {
+        // A4 @ 300 DPI = 2480 x 3508 px; 6 photos in 1 continuous row at top
         sheetW = 2480;
         sheetH = 3508;
+        cols = 6;
+        rows = 1;
+        photoCount = 6;
+        // Fit 6 photos comfortably across A4 width with small margins/gaps
+        const maxGridW = sheetW - 140;
+        const gapTmp = 16;
+        pW = Math.floor((maxGridW - (cols - 1) * gapTmp) / cols);
+        pH = Math.round(pW * (PASSPORT_HEIGHT / PASSPORT_WIDTH));
+      } else if (preset === '4x6_6') {
+        sheetW = 1800;
+        sheetH = 1200;
         cols = 3;
         rows = 2;
         photoCount = 6;
@@ -646,7 +653,6 @@
         rows = 6;
         photoCount = 24;
       } else if (preset === '5x7_8') {
-        // 5x7 inch @ 300 DPI = 1500 x 2100 px (Landscape: 2100 x 1500)
         sheetW = 2100;
         sheetH = 1500;
         cols = 4;
@@ -660,33 +666,35 @@
       sheetCtx.fillStyle = '#FFFFFF';
       sheetCtx.fillRect(0, 0, sheetW, sheetH);
 
-      // Layout geometry
-      const gapX = 35;
+      // Build single-photo temp canvas at target pW x pH so border/filters scale cleanly
+      const singleExportCanvas = document.createElement('canvas');
+      singleExportCanvas.width = pW;
+      singleExportCanvas.height = pH;
+      const sCtx = singleExportCanvas.getContext('2d');
+      sCtx.drawImage(cropCanvas, 0, 0, PASSPORT_WIDTH, PASSPORT_HEIGHT, 0, 0, pW, pH);
+
+      const gapX = preset === 'a4_6_top_strip' ? 16 : 35;
       const gapY = 35;
-      const gridW = cols * PASSPORT_WIDTH + (cols - 1) * gapX;
-      const gridH = rows * PASSPORT_HEIGHT + (rows - 1) * gapY;
+      const gridW = cols * pW + (cols - 1) * gapX;
+      const gridH = rows * pH + (rows - 1) * gapY;
       const startX = (sheetW - gridW) / 2;
-      const startY = preset === 'a4_6' ? 120 : (sheetH - gridH) / 2;
+      const startY = preset === 'a4_6_top_strip' ? 80 : (sheetH - gridH) / 2;
 
       let placed = 0;
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           if (placed >= photoCount) break;
 
-          const px = startX + c * (PASSPORT_WIDTH + gapX);
-          const py = startY + r * (PASSPORT_HEIGHT + gapY);
+          const px = startX + c * (pW + gapX);
+          const py = startY + r * (pH + gapY);
 
-          // Draw the passport photo
-          sheetCtx.drawImage(cropCanvas, px, py, PASSPORT_WIDTH, PASSPORT_HEIGHT);
+          sheetCtx.drawImage(singleExportCanvas, px, py, pW, pH);
 
-          // Draw Cut Guides
           if (cutMarksToggle.checked) {
             sheetCtx.strokeStyle = '#cbd5e1';
             sheetCtx.lineWidth = 1;
             sheetCtx.setLineDash([4, 4]);
-
-            // Top-left
-            sheetCtx.strokeRect(px - 10, py - 10, PASSPORT_WIDTH + 20, PASSPORT_HEIGHT + 20);
+            sheetCtx.strokeRect(px - 6, py - 6, pW + 12, pH + 12);
             sheetCtx.setLineDash([]);
           }
 
@@ -723,6 +731,14 @@
     document.getElementById('printBtn').onclick = () => {
       renderSheet();
       window.print();
+    };
+
+    document.getElementById('downloadSingleBtn').onclick = () => {
+      renderCrop();
+      const link = document.createElement('a');
+      link.download = `Passport_Photo_35x45mm.jpg`;
+      link.href = cropCanvas.toDataURL('image/jpeg', 0.96);
+      link.click();
     };
 
     document.getElementById('downloadBtn').onclick = () => {
