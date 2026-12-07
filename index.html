@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Passport Photo Studio - Pro PC App</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- MediaPipe Selfie Segmentation -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js" crossorigin="anonymous"></script>
+
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #0b0f19;
+      color: #e2e8f0;
+    }
+    
+    /* iOS 17/18 Style Toggle Switch */
+    .ios-switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 26px;
+    }
+    .ios-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .ios-slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background-color: #334155;
+      transition: .3s cubic-bezier(0.16, 1, 0.3, 1);
+      border-radius: 9999px;
+    }
+    .ios-slider:before {
+      position: absolute;
+      content: "";
+      height: 22px;
+      width: 22px;
+      left: 2px;
+      bottom: 2px;
+      background-color: #ffffff;
+      transition: .3s cubic-bezier(0.16, 1, 0.3, 1);
+      border-radius: 50%;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+    }
+    input:checked + .ios-slider {
+      background-color: #10b981;
+    }
+    input:checked + .ios-slider:before {
+      transform: translateX(18px);
+    }
+
+    /* iOS Style Seekbars */
+    input[type=range] {
+      -webkit-appearance: none;
+      width: 100%;
+      background: transparent;
+    }
+    input[type=range]:focus {
+      outline: none;
+    }
+    input[type=range]::-webkit-slider-runnable-track {
+      width: 100%;
+      height: 6px;
+      cursor: pointer;
+      background: #334155;
+      border-radius: 9999px;
+      transition: background 0.2s;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      height: 20px;
+      width: 20px;
+      border-radius: 50%;
+      background: #ffffff;
+      cursor: pointer;
+      -webkit-appearance: none;
+      margin-top: -7px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+      transition: transform 0.1s ease, box-shadow 0.1s ease;
+    }
+    input[type=range]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.2);
+    }
+
+    /* Print Setup */
+    @media print {
+      body * {
+        visibility: hidden;
+      }
+      #printArea, #printArea * {
+        visibility: visible;
+      }
+      #printArea {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 100vw;
+        height: 100vh;
+        margin: 0;
+        padding: 0;
+        background: white !important;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+      }
+      #sheetCanvas {
+        box-shadow: none !important;
+        border: none !important;
+        max-width: 100vw !important;
+        max-height: 100vh !important;
+      }
+    }
+  </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden select-none">
+
+  <!-- Top App Navigation Bar -->
+  <header class="h-14 border-b border-slate-800 bg-slate-900/90 px-6 flex items-center justify-between shrink-0">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold text-lg border border-emerald-500/30">
+        <i data-lucide="camera" class="w-5 h-5"></i>
+      </div>
+      <div>
+        <h1 class="text-sm font-bold text-white tracking-wide flex items-center gap-2">
+          Passport Photo Studio PC
+          <span class="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Ready v2.4</span>
+        </h1>
+      </div>
+    </div>
+
+    <!-- Quick Action Header Buttons -->
+    <div class="flex items-center gap-3">
+      <button id="cameraModalBtn" class="px-3.5 py-1.5 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg flex items-center gap-2 transition">
+        <i data-lucide="video" class="w-4 h-4 text-emerald-400"></i> WebCam Photo
+      </button>
+      <label for="imageUpload" class="px-3.5 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-900/30 transition">
+        <i data-lucide="upload" class="w-4 h-4"></i> Upload Photo
+      </label>
+      <input type="file" id="imageUpload" accept="image/*" class="hidden">
+      
+      <button id="printBtn" class="px-4 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white rounded-lg flex items-center gap-2 shadow-lg shadow-blue-900/30 transition">
+        <i data-lucide="printer" class="w-4 h-4"></i> Print Sheet (Ctrl+P)
+      </button>
+      <button id="downloadBtn" class="px-4 py-1.5 text-xs font-semibold bg-slate-100 hover:bg-white text-slate-900 rounded-lg flex items-center gap-2 shadow-md transition">
+        <i data-lucide="download" class="w-4 h-4"></i> Export Sheet
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Body Workspace -->
+  <main class="flex-1 flex overflow-hidden">
+    
+    <!-- LEFT PANEL: Fine Controls & Adjustments -->
+    <aside class="w-80 border-r border-slate-800 bg-slate-900/60 p-4 flex flex-col gap-5 overflow-y-auto shrink-0">
+      
+      <!-- 1. Background Replacement Controls -->
+      <div class="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3.5 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <i data-lucide="wand-2" class="w-4 h-4 text-emerald-400"></i>
+            <span class="text-xs font-bold text-white uppercase tracking-wider">AI Pure White BG</span>
+          </div>
+          <label class="ios-switch">
+            <input type="checkbox" id="whiteBgToggle" checked>
+            <span class="ios-slider"></span>
+          </label>
+        </div>
+        <p class="text-[11px] text-slate-400 leading-relaxed">
+          MediaPipe AI se subject cutout hokar background 100% pure studio white (#FFFFFF) banta hai.
+        </p>
+
+        <!-- Touch-up Tools -->
+        <div class="pt-2 border-t border-slate-700/50 flex flex-col gap-2">
+          <label class="text-[11px] font-medium text-slate-300">Touch-up Brush</label>
+          <div class="grid grid-cols-3 gap-1 bg-slate-900/80 p-1 rounded-lg border border-slate-700/50">
+            <button id="toolPan" class="brush-btn active py-1 text-[11px] font-medium text-center rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">Move/Pan</button>
+            <button id="toolErase" class="brush-btn py-1 text-[11px] font-medium text-center rounded text-slate-400 hover:text-white">White Pen</button>
+            <button id="toolRestore" class="brush-btn py-1 text-[11px] font-medium text-center rounded text-slate-400 hover:text-white">Restore</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Skin Glow & Face Enhancement -->
+      <div class="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3.5 flex flex-col gap-3.5">
+        <div class="flex items-center gap-2">
+          <i data-lucide="sparkles" class="w-4 h-4 text-amber-400"></i>
+          <span class="text-xs font-bold text-white uppercase tracking-wider">Face Glow & Clarity</span>
+        </div>
+
+        <!-- Brightness -->
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px]">
+            <span class="text-slate-400">Fair / Brightness</span>
+            <span id="brightnessVal" class="text-emerald-400 font-mono">112%</span>
+          </div>
+          <input type="range" id="brightness" min="80" max="160" value="112">
+        </div>
+
+        <!-- Skin Glow Soft Radiance -->
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px]">
+            <span class="text-slate-400">Skin Glow Radiance</span>
+            <span id="glowVal" class="text-amber-400 font-mono">35%</span>
+          </div>
+          <input type="range" id="glow" min="0" max="100" value="35">
+        </div>
+
+        <!-- Contrast Depth -->
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px]">
+            <span class="text-slate-400">Contrast Depth</span>
+            <span id="contrastVal" class="text-emerald-400 font-mono">105%</span>
+          </div>
+          <input type="range" id="contrast" min="80" max="150" value="105">
+        </div>
+
+        <!-- Sharpness -->
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px]">
+            <span class="text-slate-400">Facial Sharpness / Focus</span>
+            <span id="sharpnessVal" class="text-emerald-400 font-mono">40%</span>
+          </div>
+          <input type="range" id="sharpness" min="0" max="100" value="40">
+        </div>
+      </div>
+
+      <!-- 3. Photo Border (2px Black) -->
+      <div class="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3.5 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <i data-lucide="square" class="w-4 h-4 text-sky-400"></i>
+            <span class="text-xs font-bold text-white uppercase tracking-wider">Black Border</span>
+          </div>
+          <label class="ios-switch">
+            <input type="checkbox" id="borderToggle" checked>
+            <span class="ios-slider"></span>
+          </label>
+        </div>
+        <div class="flex items-center justify-between text-xs pt-1">
+          <span class="text-slate-400">Border Width:</span>
+          <select id="borderWidth" class="bg-slate-900 border border-slate-700 rounded px-2.5 py-1 text-slate-200 text-xs focus:ring-1 focus:ring-emerald-500">
+            <option value="1">1 px</option>
+            <option value="2" selected>2 px (Standard)</option>
+            <option value="3">3 px</option>
+            <option value="4">4 px</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 4. Paper & Output Layout Selection -->
+      <div class="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3.5 flex flex-col gap-3">
+        <div class="flex items-center gap-2">
+          <i data-lucide="layers" class="w-4 h-4 text-violet-400"></i>
+          <span class="text-xs font-bold text-white uppercase tracking-wider">Paper & Print Sheet</span>
+        </div>
+
+        <div class="space-y-1">
+          <label class="text-[11px] text-slate-400">Paper Type & Count</label>
+          <select id="paperPreset" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-slate-200 text-xs focus:ring-1 focus:ring-emerald-500">
+            <option value="4x6_6">4 × 6 inch (6 Passport Photos) - Glossy Sheet</option>
+            <option value="a4_6">A4 Page (Top 6 Photos - Header)</option>
+            <option value="a4_24">A4 Page (Batch 24 Photos - Full Sheet)</option>
+            <option value="5x7_8">5 × 7 inch (8 Photos Studio Sheet)</option>
+          </select>
+        </div>
+
+        <div class="flex items-center justify-between pt-1">
+          <span class="text-xs text-slate-300">Scissor Cut Guides</span>
+          <label class="ios-switch">
+            <input type="checkbox" id="cutMarksToggle" checked>
+            <span class="ios-slider"></span>
+          </label>
+        </div>
+      </div>
+
+    </aside>
+
+    <!-- CENTER / WORKSPACE: Interactive Framing & Sheet Preview -->
+    <section class="flex-1 flex flex-col bg-slate-950 p-4 gap-4 overflow-hidden">
+      
+      <!-- Workspace Sub-Header: Mode Switch -->
+      <div class="flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-1 bg-slate-900 p-1 rounded-lg border border-slate-800">
+          <button id="viewSingleBtn" class="px-3 py-1 text-xs font-medium rounded bg-slate-800 text-white">Single Crop (35×45mm)</button>
+          <button id="viewSheetBtn" class="px-3 py-1 text-xs font-medium rounded text-slate-400 hover:text-white">Output Sheet (300 DPI)</button>
+        </div>
+
+        <div class="flex items-center gap-4 text-xs text-slate-400">
+          <span>Standard Passport Size: <strong class="text-emerald-400 font-mono">35 mm × 45 mm</strong></span>
+          <span class="text-slate-600">•</span>
+          <span>DPI: <strong class="text-slate-200 font-mono">300 DPI High-Res</strong></span>
+        </div>
+      </div>
+
+      <!-- Canvas Framing Area -->
+      <div class="flex-1 flex items-center justify-center relative bg-slate-900/40 rounded-2xl border border-slate-800/80 p-4 overflow-hidden" id="canvasContainer">
+        
+        <!-- Empty Upload Placeholder -->
+        <div id="dropZone" class="absolute inset-0 flex flex-col items-center justify-center p-6 text-center z-10 cursor-pointer">
+          <div class="w-16 h-16 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center text-slate-400 mb-4 hover:scale-105 transition shadow-lg">
+            <i data-lucide="image-plus" class="w-8 h-8 text-emerald-400"></i>
+          </div>
+          <h3 class="text-sm font-semibold text-slate-200 mb-1">Upload ya Drag & Drop Karein</h3>
+          <p class="text-xs text-slate-500 max-w-sm mb-4 leading-relaxed">
+            Koi bhi normal photo upload karein — app automatically background pure white karke, face enhance karke 6 passport photo sheet taiyar kar degi.
+          </p>
+          <button onclick="document.getElementById('imageUpload').click()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-lg shadow-emerald-900/40 transition">
+            Choose Photo from PC
+          </button>
+        </div>
+
+        <!-- Single Cropper Interactive Canvas -->
+        <div id="singleViewWrapper" class="relative hidden flex items-center justify-center">
+          <canvas id="cropCanvas" class="rounded-sm shadow-2xl border border-slate-700 bg-white cursor-grab"></canvas>
+          <!-- Passport Oval Alignment Overlay -->
+          <div id="alignmentOverlay" class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center opacity-40">
+            <div class="w-48 h-64 border-2 border-dashed border-emerald-400 rounded-full"></div>
+            <div class="w-32 border-b border-dashed border-emerald-400 absolute top-1/2"></div>
+          </div>
+        </div>
+
+        <!-- Output Sheet Preview Area -->
+        <div id="printArea" class="hidden flex items-center justify-center overflow-auto max-h-full max-w-full">
+          <canvas id="sheetCanvas" class="shadow-2xl border border-slate-700 bg-white max-h-[80vh] max-w-[90%]"></canvas>
+        </div>
+
+      </div>
+
+      <!-- Workspace Bottom Controls -->
+      <div id="cropControlBar" class="h-10 bg-slate-900 border border-slate-800 rounded-xl px-4 flex items-center justify-between shrink-0 text-xs">
+        <div class="flex items-center gap-3">
+          <span class="text-slate-400">Zoom:</span>
+          <input type="range" id="zoomLevel" min="0.5" max="3" step="0.05" value="1" class="w-32">
+          <span id="zoomVal" class="text-slate-300 font-mono text-[11px]">100%</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="resetCropBtn" class="text-xs text-slate-400 hover:text-white px-2 py-1 rounded bg-slate-800">Reset Position</button>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- WebCam Capture Modal -->
+  <div id="cameraModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-5 flex flex-col gap-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <i data-lucide="video" class="w-4 h-4 text-emerald-400"></i> Capture from Webcam
+        </h3>
+        <button id="closeCameraBtn" class="text-slate-400 hover:text-white">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="relative bg-black rounded-xl overflow-hidden aspect-video flex items-center justify-center">
+        <video id="webcamVideo" autoplay playsinline class="w-full h-full object-cover"></video>
+      </div>
+      <div class="flex items-center justify-end gap-3 pt-2">
+        <button id="cancelCaptureBtn" class="px-4 py-2 text-xs font-semibold text-slate-300 hover:text-white bg-slate-800 rounded-lg">Cancel</button>
+        <button id="snapPhotoBtn" class="px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg shadow-lg shadow-emerald-900/40">Snap & Use Photo</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Initialize Lucide Icons
+    lucide.createIcons();
+
+    // Canvas references
+    const cropCanvas = document.getElementById('cropCanvas');
+    const cropCtx = cropCanvas.getContext('2d');
+    const sheetCanvas = document.getElementById('sheetCanvas');
+    const sheetCtx = sheetCanvas.getContext('2d');
+
+    // UI Elements
+    const dropZone = document.getElementById('dropZone');
+    const singleViewWrapper = document.getElementById('singleViewWrapper');
+    const printArea = document.getElementById('printArea');
+    const viewSingleBtn = document.getElementById('viewSingleBtn');
+    const viewSheetBtn = document.getElementById('viewSheetBtn');
+    const imageUpload = document.getElementById('imageUpload');
+
+    // State Variables
+    let rawImage = null;
+    let processedCutoutCanvas = document.createElement('canvas');
+    let processedCutoutCtx = processedCutoutCanvas.getContext('2d');
+    let hasCutout = false;
+
+    // Standard 35mm x 45mm at 300 DPI: 413 x 531 px
+    const PASSPORT_WIDTH = 413;
+    const PASSPORT_HEIGHT = 531;
+
+    cropCanvas.width = PASSPORT_WIDTH;
+    cropCanvas.height = PASSPORT_HEIGHT;
+
+    // Pan & Zoom
+    let scale = 1.0;
+    let offsetX = 0;
+    let offsetY = 0;
+    let isDragging = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+
+    // Selfie Segmentation Model setup
+    let selfieSegmentation = null;
+    try {
+      selfieSegmentation = new SelfieSegmentation({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${file}`
+      });
+      selfieSegmentation.setOptions({ modelSelection: 1 });
+      selfieSegmentation.onResults(onSegmentationResults);
+    } catch(e) {
+      console.warn("MediaPipe failed to load locally:", e);
+    }
+
+    // Controls
+    const whiteBgToggle = document.getElementById('whiteBgToggle');
+    const brightnessSlider = document.getElementById('brightness');
+    const glowSlider = document.getElementById('glow');
+    const contrastSlider = document.getElementById('contrast');
+    const sharpnessSlider = document.getElementById('sharpness');
+    const borderToggle = document.getElementById('borderToggle');
+    const borderWidthSelect = document.getElementById('borderWidth');
+    const paperPresetSelect = document.getElementById('paperPreset');
+    const cutMarksToggle = document.getElementById('cutMarksToggle');
+    const zoomLevelSlider = document.getElementById('zoomLevel');
+
+    // Value Labels
+    brightnessSlider.oninput = () => { document.getElementById('brightnessVal').innerText = brightnessSlider.value + '%'; renderCrop(); };
+    glowSlider.oninput = () => { document.getElementById('glowVal').innerText = glowSlider.value + '%'; renderCrop(); };
+    contrastSlider.oninput = () => { document.getElementById('contrastVal').innerText = contrastSlider.value + '%'; renderCrop(); };
+    sharpnessSlider.oninput = () => { document.getElementById('sharpnessVal').innerText = sharpnessSlider.value + '%'; renderCrop(); };
+    zoomLevelSlider.oninput = () => {
+      scale = parseFloat(zoomLevelSlider.value);
+      document.getElementById('zoomVal').innerText = Math.round(scale * 100) + '%';
+      renderCrop();
+    };
+
+    whiteBgToggle.onchange = () => renderCrop();
+    borderToggle.onchange = () => renderCrop();
+    borderWidthSelect.onchange = () => renderCrop();
+    paperPresetSelect.onchange = () => renderSheet();
+    cutMarksToggle.onchange = () => renderSheet();
+
+    // Image Upload Handlers
+    imageUpload.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) {
+        loadFile(e.target.files[0]);
+      }
+    });
+
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('bg-slate-800/80'); });
+    dropZone.addEventListener('dragleave', () => { dropZone.classList.remove('bg-slate-800/80'); });
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('bg-slate-800/80');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        loadFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    function loadFile(file) {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const img = new Image();
+        img.onload = () => {
+          rawImage = img;
+          dropZone.classList.add('hidden');
+          singleViewWrapper.classList.remove('hidden');
+          resetFraming();
+          processSegmentation(img);
+        };
+        img.src = event.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function resetFraming() {
+      if (!rawImage) return;
+      const fitRatio = Math.max(PASSPORT_WIDTH / rawImage.width, PASSPORT_HEIGHT / rawImage.height);
+      scale = fitRatio * 1.05;
+      zoomLevelSlider.value = scale;
+      document.getElementById('zoomVal').innerText = Math.round(scale * 100) + '%';
+      offsetX = (PASSPORT_WIDTH - rawImage.width * scale) / 2;
+      offsetY = (PASSPORT_HEIGHT - rawImage.height * scale) / 2;
+    }
+
+    document.getElementById('resetCropBtn').onclick = () => { resetFraming(); renderCrop(); };
+
+    // Pan & Drag on Single Crop
+    cropCanvas.addEventListener('mousedown', (e) => {
+      isDragging = true;
+      dragStartX = e.clientX - offsetX;
+      dragStartY = e.clientY - offsetY;
+      cropCanvas.classList.remove('cursor-grab');
+      cropCanvas.classList.add('cursor-grabbing');
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      offsetX = e.clientX - dragStartX;
+      offsetY = e.clientY - dragStartY;
+      renderCrop();
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (isDragging) {
+        isDragging = false;
+        cropCanvas.classList.add('cursor-grab');
+        cropCanvas.classList.remove('cursor-grabbing');
+        renderSheet();
+      }
+    });
+
+    // Zoom on Canvas Wheel
+    cropCanvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const zoomFactor = e.deltaY < 0 ? 1.05 : 0.95;
+      scale = Math.min(Math.max(0.4, scale * zoomFactor), 4.0);
+      zoomLevelSlider.value = scale;
+      document.getElementById('zoomVal').innerText = Math.round(scale * 100) + '%';
+      renderCrop();
+      renderSheet();
+    });
+
+    // AI Background Processing
+    async function processSegmentation(img) {
+      if (!selfieSegmentation) {
+        hasCutout = false;
+        renderCrop();
+        renderSheet();
+        return;
+      }
+      processedCutoutCanvas.width = img.width;
+      processedCutoutCanvas.height = img.height;
+      try {
+        await selfieSegmentation.send({ image: img });
+      } catch (err) {
+        console.error("Segmentation error:", err);
+        hasCutout = false;
+        renderCrop();
+        renderSheet();
+      }
+    }
+
+    function onSegmentationResults(results) {
+      if (!rawImage) return;
+      processedCutoutCanvas.width = rawImage.width;
+      processedCutoutCanvas.height = rawImage.height;
+
+      // Draw mask
+      processedCutoutCtx.save();
+      processedCutoutCtx.clearRect(0, 0, rawImage.width, rawImage.height);
+      processedCutoutCtx.drawImage(results.segmentationMask, 0, 0, rawImage.width, rawImage.height);
+      processedCutoutCtx.globalCompositeOperation = 'source-in';
+      processedCutoutCtx.drawImage(rawImage, 0, 0, rawImage.width, rawImage.height);
+      processedCutoutCtx.restore();
+
+      hasCutout = true;
+      renderCrop();
+      renderSheet();
+    }
+
+    // Render Single Passport Photo (with 2px border, brightness, glow)
+    function renderCrop() {
+      if (!rawImage) return;
+
+      cropCtx.save();
+      cropCtx.clearRect(0, 0, PASSPORT_WIDTH, PASSPORT_HEIGHT);
+
+      // Background Fill (Pure White #FFFFFF)
+      cropCtx.fillStyle = '#FFFFFF';
+      cropCtx.fillRect(0, 0, PASSPORT_WIDTH, PASSPORT_HEIGHT);
+
+      // Choose image source (Cutout if pure white enabled & available, else raw)
+      const source = (whiteBgToggle.checked && hasCutout) ? processedCutoutCanvas : rawImage;
+
+      // Apply Enhancement Filters (Brightness & Contrast)
+      const b = brightnessSlider.value;
+      const c = contrastSlider.value;
+      cropCtx.filter = `brightness(${b}%) contrast(${c}%)`;
+
+      // Draw Subject
+      cropCtx.drawImage(source, offsetX, offsetY, rawImage.width * scale, rawImage.height * scale);
+      cropCtx.filter = 'none';
+
+      // Soft Radiance / Skin Glow layer
+      const glowVal = parseInt(glowSlider.value);
+      if (glowVal > 0) {
+        cropCtx.save();
+        cropCtx.globalAlpha = (glowVal / 100) * 0.35;
+        cropCtx.filter = 'blur(4px) brightness(115%)';
+        cropCtx.drawImage(source, offsetX, offsetY, rawImage.width * scale, rawImage.height * scale);
+        cropCtx.restore();
+      }
+
+      // 2px Solid Black Border
+      if (borderToggle.checked) {
+        const bWidth = parseInt(borderWidthSelect.value);
+        cropCtx.lineWidth = bWidth * 2;
+        cropCtx.strokeStyle = '#000000';
+        cropCtx.strokeRect(0, 0, PASSPORT_WIDTH, PASSPORT_HEIGHT);
+      }
+
+      cropCtx.restore();
+    }
+
+    // Render Multi-Photo Output Sheet
+    function renderSheet() {
+      renderCrop();
+      if (!rawImage) return;
+
+      const preset = paperPresetSelect.value;
+      let sheetW, sheetH, cols, rows, photoCount;
+
+      if (preset === '4x6_6') {
+        // 4x6 inch @ 300 DPI = 1200 x 1800 px (Landscape: 1800 x 1200)
+        sheetW = 1800;
+        sheetH = 1200;
+        cols = 3;
+        rows = 2;
+        photoCount = 6;
+      } else if (preset === 'a4_6') {
+        // A4 @ 300 DPI = 2480 x 3508 px, 6 Photos top header
+        sheetW = 2480;
+        sheetH = 3508;
+        cols = 3;
+        rows = 2;
+        photoCount = 6;
+      } else if (preset === 'a4_24') {
+        sheetW = 2480;
+        sheetH = 3508;
+        cols = 4;
+        rows = 6;
+        photoCount = 24;
+      } else if (preset === '5x7_8') {
+        // 5x7 inch @ 300 DPI = 1500 x 2100 px (Landscape: 2100 x 1500)
+        sheetW = 2100;
+        sheetH = 1500;
+        cols = 4;
+        rows = 2;
+        photoCount = 8;
+      }
+
+      sheetCanvas.width = sheetW;
+      sheetCanvas.height = sheetH;
+
+      sheetCtx.fillStyle = '#FFFFFF';
+      sheetCtx.fillRect(0, 0, sheetW, sheetH);
+
+      // Layout geometry
+      const gapX = 35;
+      const gapY = 35;
+      const gridW = cols * PASSPORT_WIDTH + (cols - 1) * gapX;
+      const gridH = rows * PASSPORT_HEIGHT + (rows - 1) * gapY;
+      const startX = (sheetW - gridW) / 2;
+      const startY = preset === 'a4_6' ? 120 : (sheetH - gridH) / 2;
+
+      let placed = 0;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (placed >= photoCount) break;
+
+          const px = startX + c * (PASSPORT_WIDTH + gapX);
+          const py = startY + r * (PASSPORT_HEIGHT + gapY);
+
+          // Draw the passport photo
+          sheetCtx.drawImage(cropCanvas, px, py, PASSPORT_WIDTH, PASSPORT_HEIGHT);
+
+          // Draw Cut Guides
+          if (cutMarksToggle.checked) {
+            sheetCtx.strokeStyle = '#cbd5e1';
+            sheetCtx.lineWidth = 1;
+            sheetCtx.setLineDash([4, 4]);
+
+            // Top-left
+            sheetCtx.strokeRect(px - 10, py - 10, PASSPORT_WIDTH + 20, PASSPORT_HEIGHT + 20);
+            sheetCtx.setLineDash([]);
+          }
+
+          placed++;
+        }
+      }
+    }
+
+    // Toggle between Single Crop & Output Sheet Views
+    viewSingleBtn.onclick = () => {
+      viewSingleBtn.classList.replace('text-slate-400', 'text-white');
+      viewSingleBtn.classList.add('bg-slate-800');
+      viewSheetBtn.classList.replace('text-white', 'text-slate-400');
+      viewSheetBtn.classList.remove('bg-slate-800');
+
+      singleViewWrapper.classList.remove('hidden');
+      printArea.classList.add('hidden');
+      document.getElementById('cropControlBar').classList.remove('hidden');
+    };
+
+    viewSheetBtn.onclick = () => {
+      viewSheetBtn.classList.replace('text-slate-400', 'text-white');
+      viewSheetBtn.classList.add('bg-slate-800');
+      viewSingleBtn.classList.replace('text-white', 'text-slate-400');
+      viewSingleBtn.classList.remove('bg-slate-800');
+
+      singleViewWrapper.classList.add('hidden');
+      printArea.classList.remove('hidden');
+      document.getElementById('cropControlBar').classList.add('hidden');
+      renderSheet();
+    };
+
+    // Print & Export
+    document.getElementById('printBtn').onclick = () => {
+      renderSheet();
+      window.print();
+    };
+
+    document.getElementById('downloadBtn').onclick = () => {
+      renderSheet();
+      const link = document.createElement('a');
+      link.download = `Passport_Sheet_${paperPresetSelect.value}.jpg`;
+      link.href = sheetCanvas.toDataURL('image/jpeg', 0.95);
+      link.click();
+    };
+
+    // WebCam Integration
+    const cameraModal = document.getElementById('cameraModal');
+    const webcamVideo = document.getElementById('webcamVideo');
+    let camStream = null;
+
+    document.getElementById('cameraModalBtn').onclick = async () => {
+      cameraModal.classList.remove('hidden');
+      try {
+        camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+        webcamVideo.srcObject = camStream;
+      } catch (err) {
+        alert("WebCam access nahi mila ya camera available nahi hai.");
+        cameraModal.classList.add('hidden');
+      }
+    };
+
+    function stopCamera() {
+      if (camStream) {
+        camStream.getTracks().forEach(track => track.stop());
+        camStream = null;
+      }
+      cameraModal.classList.add('hidden');
+    }
+
+    document.getElementById('closeCameraBtn').onclick = stopCamera;
+    document.getElementById('cancelCaptureBtn').onclick = stopCamera;
+
+    document.getElementById('snapPhotoBtn').onclick = () => {
+      const snapCanvas = document.createElement('canvas');
+      snapCanvas.width = webcamVideo.videoWidth;
+      snapCanvas.height = webcamVideo.videoHeight;
+      const snapCtx = snapCanvas.getContext('2d');
+      snapCtx.drawImage(webcamVideo, 0, 0);
+
+      const capturedImg = new Image();
+      capturedImg.onload = () => {
+        rawImage = capturedImg;
+        dropZone.classList.add('hidden');
+        singleViewWrapper.classList.remove('hidden');
+        resetFraming();
+        processSegmentation(capturedImg);
+        stopCamera();
+      };
+      capturedImg.src = snapCanvas.toDataURL('image/png');
+    };
+
+  </script>
+</body>
+</html>
